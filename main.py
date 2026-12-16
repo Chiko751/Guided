@@ -17,6 +17,7 @@ from guided import winaudio
 from guided import winpause
 from guided import gamevol
 from guided import discordq
+from guided import jellyfin
 
 DATA_PATH = os.path.join(decky.DECKY_PLUGIN_SETTINGS_DIR, "data.json")
 # Guided 1.0: the plugin was called Guided360 - take its settings over once (before the store is first read)
@@ -270,19 +271,40 @@ class Plugin:
         return await self._media(media.spotify_state if source == "spotify" else media.yt_state)
 
     async def media_library(self, source: str):
-        return await self._media(media.spotify_library if source == "spotify" else media.yt_library)
+        return await self._media((jellyfin.library if source == "jellyfin" else media.spotify_library if source == "spotify" else media.yt_library))
 
     async def media_tracks(self, source: str, uri: str):
-        return await self._media(media.spotify_tracks if source == "spotify" else media.yt_tracks, str(uri or ""))
+        return await self._media((jellyfin.tracks if source == "jellyfin" else media.spotify_tracks if source == "spotify" else media.yt_tracks), str(uri or ""))
 
     async def media_search(self, source: str, term: str):
-        return await self._media(media.spotify_search if source == "spotify" else media.yt_search, str(term or ""))
+        return await self._media((jellyfin.search if source == "jellyfin" else media.spotify_search if source == "spotify" else media.yt_search), str(term or ""))
 
     async def media_control(self, source: str, action: str, uri: str = ""):
         fn = media.spotify_control if source == "spotify" else media.yt_control
         if action != "volume":
             decky.logger.info(f"[guided] media {source} {action} {str(uri or '')[:60]}")
         return await self._media(fn, str(action), str(uri or ""))
+
+    async def media_queue(self, source: str):
+        return await self._media(media.spotify_queue if source == "spotify" else media.yt_queue)
+
+    async def media_queue_op(self, source: str, op: str, arg: str = ""):
+        decky.logger.info(f"[guided] media queue {source} {op}")
+        return await self._media(media.spotify_queue_op if source == "spotify" else media.yt_queue_op, str(op), str(arg or ""))
+
+    # Jellyfin music (1.6.17): library/tracks/search above; playback runs in the frontend through the local proxy
+    async def jf_state(self):
+        return await self._media(jellyfin.state)
+
+    async def jf_discover(self):
+        return await self._media(jellyfin.discover)
+
+    async def jf_login(self, host: str, port: str, user: str, pw: str):
+        decky.logger.info(f"[guided] jellyfin login {str(host)[:60]}:{str(port)[:6]}")
+        return await self._media(jellyfin.login, str(host or ""), str(port or ""), str(user or ""), str(pw or ""))
+
+    async def jf_logout(self):
+        return await self._media(jellyfin.logout)
 
     async def media_spotify_start(self, restart: bool = False):
         return await self._media(media.spotify_start, bool(restart))
@@ -313,6 +335,10 @@ class Plugin:
             os.path.isfile(os.path.join(os.path.dirname(os.path.normpath(decky.DECKY_PLUGIN_SETTINGS_DIR)), n, "data.json")) for n in OLD_SETTINGS)}
 
     async def _main(self):
+        try:
+            jellyfin.setup(decky.DECKY_PLUGIN_SETTINGS_DIR, decky.DECKY_PLUGIN_VERSION)
+        except Exception:
+            decky.logger.exception("[guided] jellyfin setup failed")
         decky.logger.info(f"[guided] backend started{f' (settings taken over from {TOOK_OVER_FROM})' if TOOK_OVER_FROM else ''}")
         try:
             now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
@@ -334,6 +360,7 @@ class Plugin:
             await asyncio.to_thread(winpause.resume_all)
         except Exception:
             decky.logger.exception("[guided] resuming paused games failed")
+        jellyfin.shutdown()
         if getattr(self, "_frost", None):
             await self._frost.close()
         decky.logger.info("[guided] backend stopped")

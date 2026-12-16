@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.7.0
+**PS5 preset, rebuilt after the Control Center**
+- A small icon row at the bottom, a pop-up window above the selected icon and the main menu as tiles.
+- Its own tabs for notifications, friends, party, sound and power; they can be rearranged and hidden.
+- Compact friends list with vertical icons (favorites, Discord, Steam, servers); A on a Steam friend opens one menu for chat, voice, join, invite and more.
+- Profile picture, icons and clock in one bar at the top right; *Status bar background* also offers the window color and the accent color.
+- Light glare on the selection, a setting for every preset (*Effects & sound*).
+- Already using the PS5 preset? Select it once more to get the new size and colors.
+
+**Steam Native Enhanced (two new presets)**
+- *Steam Native Enhanced* looks and works like Steam's own menu: running games at the top, their submenu and pages (controller settings, achievements, guides, notes, game recording …) are Steam's own views in full screen. The menu list and the Quick Access Menu are Steam's own too, including Decky and plugin tabs. LB / RB switches between them.
+- Guided adds its friends (Steam chat and Discord), the Media Player and its settings.
+- *Steam Native Enhanced Compact* shows the game pages in Guided's smaller windows.
+
+**New**
+- *Color mode* for every preset (*Appearance › Colors*): Custom, Light, Dark or Dynamic (colors of the running game). Replaces the Modern NXE Dark, Dynamic and Switch Dark presets; existing settings are migrated.
+- Separate tab background color and tab symbol color.
+- CSS Loader themes can be used or ignored inside the Guide (shown when CSS Loader is installed).
+- Media Player: Jellyfin as a third source (server search on the local network, playlists and albums; only a token is stored, never the password).
+- Media Player: a queue for Spotify, YouTube Music and Jellyfin, also mixed – play next, add, reorder, remove, clear.
+- Media Player: one volume for all sources, music services can be turned off, setup page for Spotify.
+- Achievements: *View* switches between the icon grid and a list with description, unlock date and rarity.
+- Hold left or right to scroll through the tabs (presets with horizontal tabs).
+- *System & Power* as its own row in the main menu.
+- Setup assistant: choose tabs, main menu entries and music services.
+
+**Changes**
+- The *Steam Big Picture* and *Steam Classic (2004)* presets are no longer in the preset list.
+- `package.json` names this repository, so DeckyHub can match installed copies (#3).
+
+**Fixes**
+- The selection is highlighted right away when the Guide opens in a game.
+- The Steam presets open about twice as fast, and an open Guide does almost no work while idle.
+- Long track lists (1,000 songs) scroll smoothly.
+- Switch layout: tab icons are no longer cut off with many tabs.
+- Discord chat: the window keeps its size after the on-screen keyboard closes.
+- Some help paragraphs stayed German in other languages.
+
 ## 1.6.0
 **XMB (PS3 preset)**
 - Rebuilt after the original PS3 XMB: categories in one row with the content as a list under the chosen category; submenus (Wi-Fi, Bluetooth, settings, media library, party …), My games, Friends and Achievements open as a sub-list to the right; the in-game tab, achievements (as a trophy list) and notifications (a drop-down under the clock) follow the look; the button legend sits in the bottom right corner.

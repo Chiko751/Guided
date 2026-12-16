@@ -1,7 +1,8 @@
 {
   "name": "guided",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "One guide for Steam Game Mode (Decky plugin)",
   "type": "module",
-  "license": "MIT"
+  "license": "MIT",
+  "repository": "https://github.com/Chiko751/Guided"
 }

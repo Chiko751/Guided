@@ -198,6 +198,14 @@ def spotify_state() -> dict:
     if not state["running"]:
         return state
     state["library"] = _page(SPOTIFY_CDP, lambda t: "xpui" in t.get("url", "")) is not None
+    if not state["library"]:
+        # setup (1.6.19): debug port answers at all (started by Guided) / the app shows its sign-in page
+        try:
+            pages = [t for t in _targets(SPOTIFY_CDP) if t.get("type") == "page"]
+        except (OSError, ValueError):
+            pages = None
+        state["debug"] = pages is not None
+        state["login"] = any("login" in str(t.get("url", "")).lower() for t in pages or [])
     try:
         p = _props("PlaybackStatus", "Metadata", "Position", "Volume", "Shuffle", "LoopStatus")
         md = p.get("Metadata") or {}
@@ -244,6 +252,33 @@ def spotify_start(restart: bool = False) -> dict:
 _PLAYER = (MPRIS, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player")
 
 
+def _sp_follow_default_sink() -> None:
+    """1.6.16: Spotify's audio stream stays on the output that was the default when it started (seen: HDMI while the
+    default had become Sunshine's sink - no sound). Steam (YouTube Music) follows the default; Spotify is moved there too."""
+    if _WIN or not shutil.which("pactl"):
+        return
+    try:
+        env = _user_env()
+        run = lambda *a: subprocess.run(["pactl", *a], capture_output=True, text=True, timeout=3, env=env).stdout
+        default = run("get-default-sink").strip()
+        if not default:
+            return
+        sinks = {ln.split("\t")[0]: ln.split("\t")[1] for ln in run("list", "short", "sinks").splitlines() if ln.count("\t") >= 1}
+        cur, sid = None, None
+        for ln in run("list", "sink-inputs").splitlines():
+            ln = ln.strip()
+            if ln.startswith("Sink Input #"):
+                cur, sink = ln[12:], None
+            elif ln.startswith("Sink:"):
+                sink = ln[5:].strip()
+            elif ln == 'application.name = "Spotify"' and cur:
+                if sinks.get(sink) != default:
+                    run("move-sink-input", cur, default)
+                cur = None
+    except Exception:
+        pass
+
+
 def spotify_control(action: str, uri: str = "") -> dict:
     if _WIN and action not in ("track", "open"):
         return _win_control(action, uri)
@@ -269,6 +304,8 @@ def spotify_control(action: str, uri: str = "") -> dict:
         _busctl("set-property", *_PLAYER, "Volume", "d", str(vol / 100))
         return {"ok": True, "volume": vol}
     method = {"toggle": "PlayPause", "play": "Play", "pause": "Pause", "next": "Next", "prev": "Previous"}.get(action)
+    if action in ("toggle", "play", "track", "open"):
+        _sp_follow_default_sink()
     if action == "track":
         ctx, track, uid = (uri.split("\n") + ["", "", ""])[:3]
         if ctx == "liked":
@@ -412,6 +449,70 @@ _SP_PLAY_TRACK_JS = _SP_PLATFORM_JS + r"""(async (ctx, uri, uid) => {
   await gxSp.api('PlayerAPI').play({ uri: ctx }, {}, { skipTo: uid ? { uri, uid } : { uri } });
   return true;
 })"""
+
+
+# 1.6.15: queue. Spotify's PlayerAPI: getQueue() -> current, queued (added by the user), nextUp (rest of the playlist /
+# autoplay); addToQueue, removeFromQueue, reorderQueue and skipTo take {uri, uid} (live-tested, also for nextUp items)
+_SP_QUEUE_JS = _SP_PLATFORM_JS + r"""(async () => {
+  if (!gxSp) return null;
+  const q = await gxSp.api('PlayerAPI').getQueue();
+  const row = (t, queued) => ({ uri: t.uri, uid: t.uid || '', name: t.name || '', sub: (t.artists || []).map(a => a.name).filter(Boolean).join(', '),
+    ms: t.duration?.milliseconds || 0, img: gxImg(((t.album?.images || []).find(i => i.label === 'small') || (t.album?.images || [])[0] || {}).url), queued });
+  return JSON.stringify({ current: q.current ? row(q.current, false) : null,
+    items: [...(q.queued || []).map(t => row(t, true)), ...(q.nextUp || []).map(t => row(t, false))].filter(t => t.uri && !t.uri.startsWith('spotify:delimiter')).slice(0, 80) });
+})()"""
+
+_SP_QUEUE_OP_JS = _SP_PLATFORM_JS + r"""(async (op, a, b) => {
+  if (!gxSp) return false;
+  const P = gxSp.api('PlayerAPI');
+  if (op === 'add' || op === 'next') {
+    await P.addToQueue([{ uri: a.uri }]);
+    if (op === 'next') {
+      // to the front of the user's own queue (Spotify plays that right after the current track)
+      for (let i = 0; i < 10; i++) {
+        const q = await P.getQueue(), list = q.queued || [], mine = list[list.length - 1];
+        if (mine && mine.uri === a.uri) { if (list.length > 1) await P.reorderQueue([{ uri: mine.uri, uid: mine.uid }], { before: { uri: list[0].uri, uid: list[0].uid } }); break; }
+        await new Promise(r => setTimeout(r, 150));
+      }
+    }
+    return true;
+  }
+  if (op === 'clear') { await P.clearQueue(); return true; }
+  if (op === 'remove') { await P.removeFromQueue([{ uri: a.uri, uid: a.uid }]); return true; }
+  if (op === 'move') { await P.reorderQueue([{ uri: a.uri, uid: a.uid }], b.before ? { before: b.before } : { after: b.after }); return true; }
+  if (op === 'play') { await P.skipTo({ uri: a.uri, uid: a.uid }); return true; }
+  return false;
+})"""
+
+
+def spotify_queue() -> dict | None:
+    raw = _sp_eval(_SP_QUEUE_JS, 10)
+    return None if raw is None else json.loads(raw)
+
+
+def _sp_ref(x) -> dict | None:
+    if not isinstance(x, dict) or not re.fullmatch(r"spotify:(track|episode):[A-Za-z0-9]+", str(x.get("uri", ""))) or not re.fullmatch(r"[A-Za-z0-9_-]{0,64}", str(x.get("uid", ""))):
+        return None
+    return {"uri": x["uri"], "uid": x.get("uid", "")}
+
+
+def spotify_queue_op(op: str, arg: str = "") -> dict:
+    try:
+        a = json.loads(arg or "{}")
+    except ValueError:
+        return {"ok": False, "error": "bad-arg"}
+    if op == "clear":  # 1.6.23: the songs added to the queue (Spotify keeps what follows from the playlist itself)
+        return {"ok": bool(_sp_eval(_SP_QUEUE_OP_JS + '("clear", {}, {})', 15))}
+    item, extra = _sp_ref(a.get("item")), {}
+    if op not in ("add", "next", "remove", "move", "play") or not item:
+        return {"ok": False, "error": "bad-arg"}
+    if op == "move":
+        side = "before" if a.get("before") else "after"
+        ref = _sp_ref(a.get(side))
+        if not ref:
+            return {"ok": False, "error": "bad-arg"}
+        extra = {side: ref}
+    return {"ok": bool(_sp_eval(_SP_QUEUE_OP_JS + f"({json.dumps(op)}, {json.dumps(item)}, {json.dumps(extra)})", 15))}
 
 
 def _sp_eval(expr: str, timeout: float = 20.0):
@@ -733,6 +834,77 @@ def yt_tracks(list_id: str) -> list | None:
         return None
     raw = cdp_eval(STEAM_CDP, _yt_ours(), _YT_TRACKS_JS + f"({json.dumps(list_id)})", 40)
     return None if raw is None else json.loads(raw)
+
+
+# 1.6.15: queue of the guide's YouTube Music page: its redux store on <ytmusic-player-queue> (items, selectedItemIndex);
+# adding = /music/get_queue for the video (WITHOUT queueContextParams - with them the answer has no queueDatas) and
+# ADD_ITEMS; MOVE_ITEM / REMOVE_ITEM by index (live-tested); playing an item = its row in the queue panel clicked
+_YT_QUEUE_JS = r"""(() => {
+  const q = document.querySelector('ytmusic-player-queue');
+  const st = q?.getState?.().queue;
+  if (!st) return JSON.stringify({ current: null, items: [], at: -1 });
+  const r = (x) => x.playlistPanelVideoRenderer || x.playlistPanelVideoWrapperRenderer?.primaryRenderer?.playlistPanelVideoRenderer || null;
+  const t = (o) => (o?.runs || []).map(x => x.text).join('') || o?.simpleText || '';
+  const ms = (s) => { const p = String(s || '').split(':').map(Number); return p.some(isNaN) ? 0 : p.reduce((a, b) => a * 60 + b, 0) * 1000; };
+  const row = (x, i) => { const v = r(x); if (!v) return null; const th = v.thumbnail?.thumbnails || [];
+    return { uri: v.videoId, uid: String(i), index: i, name: t(v.title), sub: t(v.shortBylineText) || t(v.longBylineText).split(' • ')[0], ms: ms(t(v.lengthText)), img: th.length ? th[0].url : '' }; };
+  const at = st.selectedItemIndex ?? -1;
+  const all = st.items.map(row);
+  return JSON.stringify({ current: at >= 0 ? all[at] : null, at, items: all.slice(at + 1).filter(Boolean).slice(0, 80) });
+})()"""
+
+_YT_QUEUE_OP_JS = r"""(async (op, a, b) => {
+  const q = document.querySelector('ytmusic-player-queue');
+  const st = () => q.getState().queue;
+  const vid = (x) => (x.playlistPanelVideoRenderer || x.playlistPanelVideoWrapperRenderer?.primaryRenderer?.playlistPanelVideoRenderer)?.videoId;
+  if (!q?.dispatch) return false;
+  if (op === 'clear') {
+    // everything after the song that plays now, from the end
+    const s = st();
+    for (let k = s.items.length - 1; k > s.selectedItemIndex; k--) q.dispatch({ type: 'REMOVE_ITEM', payload: k });
+    return true;
+  }
+  if (op === 'add' || op === 'next') {
+    const r = await document.querySelector('ytmusic-app').networkManager.fetch('/music/get_queue', { videoIds: [a.uri] });
+    const items = (r?.queueDatas || []).map(x => x.content).filter(Boolean);
+    if (!items.length) return false;
+    const s = st(), index = op === 'next' && s.selectedItemIndex >= 0 ? s.selectedItemIndex + 1 : s.items.length;
+    q.dispatch({ type: 'ADD_ITEMS', payload: { nextQueueItemId: s.nextQueueItemId, index, items, shuffleEnabled: false, shouldAssignIds: true } });
+    return true;
+  }
+  const i = Number(a.uid);
+  if (!(i >= 0) || vid(st().items[i] || {}) !== a.uri) return false; // the queue changed meanwhile
+  if (op === 'remove') { q.dispatch({ type: 'REMOVE_ITEM', payload: i }); return true; }
+  if (op === 'move') { const to = Number(b.to); if (!(to >= 0) || to >= st().items.length) return false; q.dispatch({ type: 'MOVE_ITEM', payload: { fromIndex: i, toIndex: to } }); return true; }
+  if (op === 'play') {
+    const rows = document.querySelectorAll('ytmusic-player-queue ytmusic-player-queue-item');
+    const el = rows[i];
+    if (el) { (el.querySelector('.song-info') || el).click(); return true; }
+    try { q.queue.selectQueueItem(st().items[i]); return true; } catch { return false; }
+  }
+  return false;
+})"""
+
+
+def yt_queue() -> dict | None:
+    raw = cdp_eval(STEAM_CDP, _yt_ours(), _YT_QUEUE_JS, 8)
+    return None if raw is None else json.loads(raw)
+
+
+def yt_queue_op(op: str, arg: str = "") -> dict:
+    try:
+        a = json.loads(arg or "{}")
+    except ValueError:
+        return {"ok": False, "error": "bad-arg"}
+    if op == "clear":
+        return {"ok": bool(cdp_eval(STEAM_CDP, _yt_ours(), _YT_QUEUE_OP_JS + '("clear", {}, {})', 15))}
+    item = a.get("item") if isinstance(a.get("item"), dict) else {}
+    uri, uid = str(item.get("uri", "")), str(item.get("uid", ""))
+    if op not in ("add", "next", "remove", "move", "play") or not re.fullmatch(r"[A-Za-z0-9_-]{6,20}", uri) or not re.fullmatch(r"\d{0,5}", uid):
+        return {"ok": False, "error": "bad-arg"}
+    extra = {"to": int(a.get("to", -1))} if op == "move" and str(a.get("to", "")).lstrip("-").isdigit() else {}
+    ok = cdp_eval(STEAM_CDP, _yt_ours(), _YT_QUEUE_OP_JS + f"({json.dumps(op)}, {json.dumps({'uri': uri, 'uid': uid})}, {json.dumps(extra)})", 15)
+    return {"ok": bool(ok)}
 
 
 def yt_state() -> dict:
