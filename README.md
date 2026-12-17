@@ -1,5 +1,9 @@
 # Guided
 
+> [!IMPORTANT]
+> **Guide not opening after the Steam update of December 16, 2026? [Guided 1.7.1](https://github.com/Chiko751/Guided/releases/tag/v1.7.1) is the hotfix.**
+> Steam rebuilt its interface, which broke many Decky plugins, including Guided. Update Decky Loader to 4.0.0 or newer and Guided to 1.7.1, and the Guide opens again. Your settings stay as they are.
+
 **One guide for Steam Game Mode** (SteamOS, Bazzite, …), packaged as a [Decky Loader](https://decky.xyz) plugin.
 Press the Steam button and get one menu for everything: Downloads, Quick settings, your profile/main menu, Performance, Plugins and a Media Player – in the style of Steam Deck (default), Xbox, PlayStation, Nintendo or Steam – tabs on any side, optionally as Liquid Glass.
 
