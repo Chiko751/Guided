@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.7.1
+**Hotfix: the Guide opens again after the Steam client update of December 16, 2026**
+- The Steam update changed how Steam's interface is packaged. Guided could no longer find Steam's menu, so the Guide button opened Steam's own menu instead.
+- New compatibility layer: Guided now works with both the new and the older Steam client. On the new client it needs Decky Loader 4.0.0 or newer.
+- Performance icons, notifications, friends, controller settings and the *Steam Native Enhanced* presets use the same layer.
+
+**How to update**
+- Guided 1.7.0 shows a Steam notification by itself (about 90 seconds after Steam starts, then every 6 hours): press it and confirm in Decky.
+- No notification? Install the ZIP below: Decky › settings (gear) › Developer › *Install plugin from ZIP*. Your settings are kept.
+
 ## 1.7.0
 **PS5 preset, rebuilt after the Control Center**
 - A small icon row at the bottom, a pop-up window above the selected icon and the main menu as tiles.

@@ -1,4 +1,94 @@
 var manifest = { "name": "Guided" };
+// Steam client from 2026-12-16 on (rolldown bundle, Decky 4): no webpack registry, most components are private to their
+// bundle and css modules lost their names. Decky 4 shows the private variables as DFL.moduleScopes. The old way is always
+// tried first, so older clients behave as before.
+var gxCompatList, gxCompatSize = -1;
+function gxScopeValues() {
+  const scopes = globalThis.DFL?.moduleScopes;
+  if (!scopes?.size)
+    return [];
+  if (gxCompatList && gxCompatSize === scopes.size)
+    return gxCompatList;
+  const seen = /* @__PURE__ */ new Set();
+  for (const [, scope] of scopes) {
+    for (const key in scope) {
+      let value;
+      try {
+        value = scope[key];
+      } catch {
+        continue;
+      }
+      if (value && (typeof value === "object" || typeof value === "function") && value !== globalThis)
+        seen.add(value);
+    }
+  }
+  gxCompatSize = scopes.size;
+  return gxCompatList = [...seen];
+}
+function gxScopeFind(filter) {
+  for (const value of gxScopeValues()) {
+    try {
+      if (filter(value))
+        return value;
+    } catch {
+    }
+  }
+  return void 0;
+}
+function gxScopeVar(name, near) {
+  for (const [, scope] of globalThis.DFL?.moduleScopes ?? []) {
+    try {
+      if (Object.values(scope).includes(near))
+        return scope[name];
+    } catch {
+    }
+  }
+  return void 0;
+}
+var gxFnText = (value) => {
+  try {
+    return typeof value === "function" ? Function.prototype.toString.call(value) : "";
+  } catch {
+    return "";
+  }
+};
+function gxFindExport(filter, ...rest) {
+  let hit;
+  try {
+    hit = DFL.findModuleExport?.(filter, ...rest);
+  } catch {
+  }
+  return hit ?? gxScopeFind(filter);
+}
+var gxHasWebpack = () => !!globalThis.webpackChunksteamui;
+var gxMenuMemo = (value) => typeof value?.type === "function" && gxFnText(value.type).includes("MainMenuBrowserView") && (gxFnText(value.type).includes("createPortal") || gxFnText(value.type).includes("GetRenderElement"));
+// css names the menu needs: the picture area of the menu and the backdrop around it
+var gxMenuCss;
+function gxMenuClasses() {
+  if (gxMenuCss !== void 0)
+    return gxMenuCss;
+  gxMenuCss = null;
+  const ok = (name) => typeof name === "string" && /^[-_a-zA-Z0-9]+$/.test(name);
+  const memo = gxScopeFind(gxMenuMemo);
+  const glass = gxScopeFind((value) => typeof value === "function" && /\.appearance\s*==[^;]{0,12}darkblur/.test(gxFnText(value)) && gxFnText(value).length < 3e3);
+  const view = /className:(\w+|\$\w*),browser:/.exec(gxFnText(memo?.type))?.[1];
+  const base = view && new RegExp(`[ ,;]${view.replace("$", "\\$")}=[\\w$]+\\(([\\w$]+),`).exec(gxFnText(memo.type))?.[1];
+  const g = /=[\w$]+\(([\w$]+),[\w$]+&&[`"']([-\w]+)[`"']/.exec(gxFnText(glass));
+  const out = { placeholder: base && gxScopeVar(base, memo), glass: g && gxScopeVar(g[1], glass), visible: g?.[2] };
+  if (ok(out.placeholder) && ok(out.glass) && ok(out.visible))
+    gxMenuCss = out;
+  return gxMenuCss;
+}
+// the portal's child: the menu itself, or the menu inside <Suspense>
+function gxPortalMenu(child) {
+  const isMenu = (node) => SP_REACT.isValidElement(node) && typeof node.type === "function" && gxFnText(node.type).includes("MainNavMenuContainer");
+  if (isMenu(child))
+    return { node: child, put: (next) => next };
+  const inner = SP_REACT.isValidElement(child) && child.type === SP_REACT.Suspense ? child.props.children : void 0;
+  if (isMenu(inner))
+    return { node: inner, put: (next) => ({ ...child, props: { ...child.props, children: next } }) };
+  return null;
+}
 var API_VERSION = 2;
 var internalAPIConnection = window.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit;
 if (!internalAPIConnection) {
@@ -3758,7 +3848,7 @@ var parentalPolicy;
 function parentalAllowed(feature) {
   try {
     if (parentalPolicy === void 0)
-      parentalPolicy = DFL.findModuleExport((value) => typeof value?.BIsFeatureBlocked === "function") ?? null;
+      parentalPolicy = gxFindExport((value) => typeof value?.BIsFeatureBlocked === "function") ?? null;
     return !!parentalPolicy && !parentalPolicy.BIsFeatureBlocked(feature);
   } catch {
     return false;
@@ -3772,7 +3862,7 @@ var displaySource;
 function displaySettings() {
   try {
     if (displaySource === void 0)
-      displaySource = DFL.findModuleExport((value) => typeof value?.settings?.bDisplayIsUsingAutoScale === "boolean") ?? null;
+      displaySource = gxFindExport((value) => typeof value?.settings?.bDisplayIsUsingAutoScale === "boolean") ?? null;
     return displaySource?.settings;
   } catch {
     return void 0;
@@ -3881,7 +3971,7 @@ function ensureSystemSettingsStore(root) {
   if (root.SystemStoragStore)
     return;
   try {
-    settingsStoreClass ?? (settingsStoreClass = DFL.findModuleExport((value) => typeof value === "function" && typeof value.Get === "function" && Function.prototype.toString.call(value.Get).includes("SystemStoragStore")));
+    settingsStoreClass ?? (settingsStoreClass = gxFindExport((value) => typeof value === "function" && typeof value.Get === "function" && Function.prototype.toString.call(value.Get).includes("SystemStoragStore")));
     settingsStoreClass?.Get();
   } catch {
   }
@@ -4525,13 +4615,14 @@ var MenuBoundary = class extends SP_REACT.Component {
 function installMenuPortalHook(api2, wrap2) {
   return ownMethod(api2, "createPortal", (next) => function(...args) {
     const [child, target] = args;
-    if (SP_REACT.isValidElement(child) && typeof child.type === "function" && child.type.toString().includes("MainNavMenuContainer")) {
-      const props = child.props;
+    const slot = gxPortalMenu(child);
+    if (slot) {
+      const props = slot.node.props;
       const popup = props.popup;
       const document2 = target?.ownerDocument;
       if (popup && /^MainMenu(?:_|$)/.test(popup.name) && document2?.defaultView === popup && typeof props.open === "boolean") {
         gxInstallFixedCss(document2);
-        args[0] = { ...child, type: wrap2(child.type) };
+        args[0] = slot.put({ ...slot.node, type: wrap2(slot.node.type) });
       }
     }
     return Reflect.apply(next, this, args);
@@ -4573,7 +4664,8 @@ function retireMenuBackdrop(document2, backdrop, visibleClass) {
 }
 function stretchMenuViewport(document2, classes, source2, frostContext, initialFrostSession = null, frostOptions = {}) {
   const styles = DFL.findModule((value) => typeof value?.Container === "string" && classes.includes(value.Container) && typeof value.ViewPlaceholder === "string" && typeof value.Fullscreen === "string");
-  const placeholder = styles?.ViewPlaceholder;
+  const names = styles ? null : gxMenuClasses();
+  const placeholder = styles?.ViewPlaceholder ?? names?.placeholder;
   if (typeof placeholder !== "string" || !/^[-_a-zA-Z0-9]+$/.test(placeholder) || document2.getElementsByClassName(placeholder).length !== 1)
     throw new Error("Native menu viewport shape changed");
   const style = document2.createElement("style");
@@ -4582,8 +4674,8 @@ function stretchMenuViewport(document2, classes, source2, frostContext, initialF
   const backdropStyle = document2.createElement("style");
   backdropStyle.dataset.ggMenuBackdrop = "true";
   const backdropStyles = DFL.findModule((value) => typeof value?.BackgroundGlass === "string" && typeof value.DrawBackground === "string" && typeof value.Blur === "string");
-  const backdrop = backdropStyles?.BackgroundGlass;
-  const visible = backdropStyles?.Visible;
+  const backdrop = backdropStyles?.BackgroundGlass ?? names?.glass;
+  const visible = backdropStyles?.Visible ?? names?.visible;
   const background = typeof backdrop === "string" && /^[-_a-zA-Z0-9]+$/.test(backdrop) ? document2.getElementsByClassName(placeholder)[0]?.closest(`.${backdrop}`) : null;
   if (!background || typeof visible !== "string" || !/^[-_a-zA-Z0-9]+$/.test(visible))
     throw new Error("Native menu backdrop shape changed");
@@ -4648,7 +4740,7 @@ function stretchMenuViewport(document2, classes, source2, frostContext, initialF
 }
 function registerDiscoveredMenuHost() {
   try {
-    const memo = DFL.findModuleExport((value) => typeof value?.type === "function" && value.type.toString().includes("MainMenuBrowserView") && value.type.toString().includes("createPortal"));
+    const memo = gxFindExport(gxMenuMemo);
     if (!memo || typeof SP_REACTDOM.createPortal !== "function")
       return null;
   } catch {
@@ -5708,13 +5800,13 @@ function discoverPerformanceBindings() {
   let store2 = root.SystemPerfStore;
   if (!store2) {
     try {
-      const storeClass = DFL.findModuleExport((value) => typeof value?.Get === "function" && typeof value.prototype?.SetSplitScalingScaler === "function" && typeof value.prototype?.SetPerfOverlayLevel === "function" && typeof value.prototype?.SetGameSpecificProfileEnabled === "function");
+      const storeClass = gxFindExport((value) => typeof value?.Get === "function" && typeof value.prototype?.SetSplitScalingScaler === "function" && typeof value.prototype?.SetPerfOverlayLevel === "function" && typeof value.prototype?.SetGameSpecificProfileEnabled === "function");
       store2 = storeClass?.Get();
     } catch (error) {
       console.warn("[Guided] native Performance store unavailable", error);
     }
   }
-  const service = (name) => DFL.findModuleExport((value) => typeof value?.GetState === "function" && typeof value.RegisterForNotifyStateChanged === "function" && value.GetState.toString().includes(`${name}.GetState#1`));
+  const service = (name) => gxFindExport((value) => typeof value?.GetState === "function" && typeof value.RegisterForNotifyStateChanged === "function" && (value.GetState.toString().includes(`${name}.GetState#1`) || !gxHasWebpack() && typeof value[{ SteamOSManager: "SwitchToDesktop", Gamescope: "SetBlurParams" }[name]] === "function"));
   return createNativePerformanceBindings({ root, store: store2, platform: service("SteamOSManager"), gamescope: service("Gamescope") });
 }
 function validatePercent(value, snapshot2) {
@@ -6100,7 +6192,7 @@ function createNotificationActions(source2) {
         if (!text || !text.includes("displayNameLoc") || !text.includes("link:"))
           continue;
         for (const item of exportsOf(value))
-          if (typeof item === "function" && LOOKUP.test(Function.prototype.toString.call(item)))
+          if (typeof item === "function" && LOOKUP.test(Function.prototype.toString.call(item)) && (gxHasWebpack() || [6, 10, 11].some((t) => item(t)?.displayNameLoc)))
             found.push(item);
       }
     } catch {
@@ -6172,7 +6264,7 @@ function factorySource(id) {
   }
 }
 function nativeNotificationActions() {
-  return createNotificationActions({ modules: () => DFL.modules.entries(), source: factorySource, tray: () => globalThis.NotificationStore });
+  return createNotificationActions({ modules: () => gxHasWebpack() ? DFL.modules.entries() : [["gx", { ...gxScopeValues() }]], source: (id) => gxHasWebpack() ? factorySource(id) : "displayNameLoc link:", tray: () => globalThis.NotificationStore });
 }
 var KEY$5 = "menu:notifications-read";
 function createNotificationReads(kv) {
@@ -7706,7 +7798,7 @@ var matches = (value, marker) => {
   return text.length < 2e4 && text.includes("svg") && text.includes(marker);
 };
 var icons = /* @__PURE__ */ memoLookup("Performance icons", () => {
-  const module = DFL.findModule((value) => !!value && typeof value === "object" && Object.values(value).some((icon) => matches(icon, MARKERS.performance)));
+  const module = DFL.findModule((value) => !!value && typeof value === "object" && Object.values(value).some((icon) => matches(icon, MARKERS.performance))) ?? (gxHasWebpack() ? void 0 : gxScopeValues().filter((value) => typeof value === "function"));
   if (!module)
     return null;
   const exports = Object.values(module);
@@ -8114,7 +8206,7 @@ var GX_QUICK_LABELS = { brightness: "Brightness", volume: "Volume", microphone: 
 var gxDisplaySrc;
 function gxDisplay() {
   try {
-    gxDisplaySrc ??= DFL.findModuleExport((v) => typeof v?.settings?.bDisplayIsUsingAutoScale === "boolean") ?? null;
+    gxDisplaySrc ??= gxFindExport((v) => typeof v?.settings?.bDisplayIsUsingAutoScale === "boolean") ?? null;
     return gxDisplaySrc?.settings;
   } catch {
     return void 0;
@@ -9206,11 +9298,13 @@ function readSteamLayouts() {
     });
   } catch {
   }
+  if (!gxHasWebpack())
+    modules.push(gxScopeValues());
   if (axesFeed === void 0)
     axesFeed = findAxesFeed();
   return readLayouts(findSteamLayoutSource(modules));
 }
-function findAxesFeed(lookup2 = DFL.findModuleExport) {
+function findAxesFeed(lookup2 = gxFindExport) {
   try {
     const hook = lookup2((value) => {
       try {
@@ -9774,7 +9868,7 @@ function OpenRadialKeyboard(props) {
   const onSnapshot = SP_REACT.useCallback((value) => {
     snapshot2.current = value;
   }, []);
-  const feeds = SP_REACT.useMemo(() => discoverControllerFeeds(DFL.findModuleExport), []);
+  const feeds = SP_REACT.useMemo(() => discoverControllerFeeds(gxFindExport), []);
   const current = props.layouts.layouts[layoutIndex] ?? props.layouts.layouts[props.layouts.current];
   const layout = SP_REACT.useMemo(() => buildRadialLayout(current), [current]);
   const layoutRef = SP_REACT.useRef(layout);
@@ -13190,14 +13284,14 @@ function gxSleepStore() {
   if (typeof globalThis.SuspendResumeStore?.RequestSleep === "function")
     return globalThis.SuspendResumeStore;
   try {
-    return DFL.findModuleExport?.((e) => e && typeof e.RequestSleep === "function" && typeof e.InitiateSleep === "function") ?? null;
+    return gxFindExport((e) => e && typeof e.RequestSleep === "function" && typeof e.InitiateSleep === "function") ?? null;
   } catch {
     return null;
   }
 }
 function gxSteamOSManager() {
   try {
-    return DFL.findModuleExport?.((e) => e && typeof e.SwitchToDesktop === "function" && typeof e.GetUserHasPassword === "function") ?? null;
+    return gxFindExport((e) => e && typeof e.SwitchToDesktop === "function" && typeof e.GetUserHasPassword === "function") ?? null;
   } catch {
     return null;
   }
@@ -14649,7 +14743,7 @@ var gxCtlStores = /* @__PURE__ */ (() => {
   let ctl, cfg;
   const find = (test) => {
     try {
-      return DFL.findModuleExport?.(test) ?? null;
+      return gxFindExport(test) ?? null;
     } catch {
       return null;
     }
@@ -18119,7 +18213,7 @@ async function gxPfxImageColor(url) {
 }
 function gxPfxCdn() {
   try {
-    return DFL.findModuleExport((e) => typeof e?.MEDIA_CDN_COMMUNITY_URL === "string")?.MEDIA_CDN_COMMUNITY_URL || "https://shared.steamstatic.com/community_assets/";
+    return gxFindExport((e) => typeof e?.MEDIA_CDN_COMMUNITY_URL === "string")?.MEDIA_CDN_COMMUNITY_URL || "https://shared.steamstatic.com/community_assets/";
   } catch {
     return "https://shared.steamstatic.com/community_assets/";
   }
@@ -19576,6 +19670,10 @@ function gxSnAppColumn() {
   if (gxSnAppComp !== void 0)
     return gxSnAppComp;
   gxSnAppComp = null;
+  if (!gxHasWebpack()) {
+    const cols = gxScopeValues().filter((v) => gxFnText(v).includes("collapsible:!0,focusedColumn") && gxFnText(v).length < 600);
+    return gxSnAppComp = cols.find((v) => /\{app:/.test(gxFnText(gxScopeVar(/jsxs?\)\(([\w$]+),/.exec(gxFnText(v))?.[1], v)))) ?? null;
+  }
   try {
     let req;
     globalThis.webpackChunksteamui?.push([[Symbol("gx-sn2")], {}, (r) => {
@@ -20011,6 +20109,8 @@ function gxSnQamComp() {
   if (gxSnQamC !== void 0)
     return gxSnQamC;
   gxSnQamC = null;
+  if (!gxHasWebpack())
+    return gxSnQamC = gxScopeFind((v) => typeof v === "function" && /navID:[`"']QuickAccess-NA[`"']/.test(gxFnText(v))) ?? null;
   try {
     let req;
     globalThis.webpackChunksteamui?.push([[Symbol("gx-sn3")], {}, (r) => {
@@ -22380,7 +22480,7 @@ function discoverSocialBindings() {
     friends: readFriends,
     allowed() {
       try {
-        policy ?? (policy = DFL.findModuleExport((value) => typeof value?.BIsFeatureBlocked === "function"));
+        policy ?? (policy = gxFindExport((value) => typeof value?.BIsFeatureBlocked === "function"));
         return !!policy && !policy.BIsFeatureBlocked(4);
       } catch {
         return false;
@@ -22388,7 +22488,7 @@ function discoverSocialBindings() {
     },
     helpers() {
       try {
-        helpers ?? (helpers = findNativeChatHelpers(DFL.findModuleExport));
+        helpers ?? (helpers = findNativeChatHelpers(gxFindExport));
         return helpers;
       } catch {
         return void 0;

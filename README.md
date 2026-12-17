@@ -62,6 +62,8 @@ Press the Steam button and get one menu for everything: Downloads, Quick setting
 3. In Game Mode: Decky → settings (gear) → Developer → *Install plugin from ZIP*.
 4. Restart Steam if the plugin does not appear.
 
+**Steam client from December 16, 2026 on:** needs Guided 1.7.1 or newer and Decky Loader 4.0.0 or newer. With older Guided versions the Guide button opens Steam's own menu.
+
 **Updating:** Guided checks for a new release by itself (shortly after start, then every 6 hours) and shows a Steam notification – press it to update. Pre-releases are only offered if you already run one. You can also update any time via *Quick settings → System & Power → Update Guided*. The update is installed through Decky (you confirm in Decky).
 
 Settings live in the Guide itself (gear icon at the top left of the Guide).
@@ -117,6 +119,8 @@ MIT. The original copyright notice (Michael Palma) is retained as required.
 Guided ist ein Guide-Menü für den Steam Game Mode (Decky-Plugin), basierend auf **Game Glance** von Michael Palma (MIT) – bis Version 1.37 hieß es **Guided360**. Ein Menü für alles: Downloads, Schnelleinstellungen, Hauptmenü, Leistung, Plugins und ein Media Player für Spotify, YouTube Music und Jellyfin mit gemeinsamer Warteschlange, der auch bei geschlossenem Guide weiterspielt. 10 Presets im Stil von Steam Deck (Standard), Xbox, PlayStation (PS5-Kontrollzentrum, PS3-XMB), Nintendo und Steam (Steam Native Enhanced), jeweils mit Farbmodus Hell, Dunkel oder Dynamisch, 8 Tab-Darstellungen mit frei wählbarer Tab-Position (oben, unten, links, rechts), Abstand und Tab-Größe, Öffnen-/Schließen-Animationen, dein Steam-Profil (Rahmen, Banner, Hintergrund) im Guide, WLAN/Bluetooth/Audiogeräte in den Schnelleinstellungen, „Spiel hinzufügen“, Erfolge mit Sortieren und Filtern, frei verschiebbare Fensterposition, Einstellungen pro Steam-Konto und ein Einrichtungsassistent für neue Nutzer, dazu Liquid Glass als Schalter für jedes Preset.
 
 **Installation:** ZIP aus den [Releases](../../releases) laden (`Guided-vX.Y.Z.zip`) und in Decky über Zahnrad → Entwickler → „Plugin aus ZIP installieren“ einspielen. Einstellungen findest du im Guide über das Zahnrad oben links.
+
+**Steam-Client ab 16. Dezember 2026:** braucht Guided 1.7.1 oder neuer und Decky Loader 4.0.0 oder neuer.
 
 **Von Guided360:** Das letzte Guided360-Release (1.37.2) meldet „Guided360 heißt jetzt Guided“ – drücken und in Decky bestätigen. Guided übernimmt Einstellungen, eigene Themes und Tab-Anordnung und entfernt Guided360 danach selbst. Der Einstellungsordner von Guided360 bleibt als Sicherung erhalten.
 
